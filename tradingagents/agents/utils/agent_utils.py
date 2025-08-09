@@ -11,7 +11,7 @@ import os
 from dateutil.relativedelta import relativedelta
 from langchain_openai import ChatOpenAI
 import tradingagents.dataflows.interface as interface
-from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.config.default import DEFAULT_CONFIG
 from langchain_core.messages import HumanMessage
 
 
@@ -505,3 +505,23 @@ class Toolkit:
             str: Fundamental analysis including market metrics, supply data, and crypto-specific fundamentals
         """
         return interface.get_crypto_fundamentals_analysis(symbol, curr_date)
+        
+    @staticmethod
+    @tool
+    def get_crypto_kol_insights(
+        symbol: Annotated[str, "Cryptocurrency symbol like BTC, ETH, ADA"],
+        curr_date: Annotated[str, "Current date in yyyy-mm-dd format"],
+        look_back_days: Annotated[int, "How many days to look back"] = 7,
+    ) -> str:
+        """
+        获取X平台(Twitter)上加密货币KOL的观点和分析。
+        
+        Args:
+            symbol (str): 加密货币符号，如BTC, ETH, ADA
+            curr_date (str): 当前日期，格式为yyyy-mm-dd
+            look_back_days (int): 回溯天数，默认为7天
+            
+        Returns:
+            str: KOL观点分析报告，包括主要观点、情绪和讨论主题
+        """
+        return interface.get_crypto_kol_insights(symbol, curr_date, look_back_days)

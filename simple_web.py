@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 import uuid
 
 from tradingagents.graph.trading_graph import TradingAgentsGraph
-from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.config.default import DEFAULT_CONFIG
 from cli.models import AnalystType
 
 app = Flask(__name__)

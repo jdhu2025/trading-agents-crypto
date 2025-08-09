@@ -1,5 +1,6 @@
 import time
 import json
+from tradingagents.i18n import current_language, get_prompt
 
 
 def create_neutral_debator(llm):
@@ -17,6 +18,10 @@ def create_neutral_debator(llm):
         fundamentals_report = state["fundamentals_report"]
 
         trader_decision = state["trader_investment_plan"]
+        
+        # 获取ticker和日期信息
+        ticker = state.get("company_of_interest", "")
+        current_date = state.get("trade_date", "")
 
         prompt = f"""As the Neutral Risk Analyst, your role is to provide a balanced perspective, weighing both the potential benefits and risks of the trader's decision or plan. You prioritize a well-rounded approach, evaluating the upsides and downsides while factoring in broader market trends, potential economic shifts, and diversification strategies.Here is the trader's decision:
 
@@ -32,9 +37,18 @@ Here is the current conversation history: {history} Here is the last response fr
 
 Engage actively by analyzing both sides critically, addressing weaknesses in the risky and conservative arguments to advocate for a more balanced approach. Challenge each of their points to illustrate why a moderate risk strategy might offer the best of both worlds, providing growth potential while safeguarding against extreme volatility. Focus on debating rather than simply presenting data, aiming to show that a balanced view can lead to the most reliable outcomes. Output conversationally as if you are speaking without any special formatting."""
 
+        # 确保在中文环境下输出中文内容
+        if current_language == "zh":
+            prompt = get_prompt("neutral_risk_analyst", ticker=ticker, current_date=current_date)
+        
+        # 添加中文系统消息
+        if current_language == "zh":
+            # 在提示词前添加中文输出指令
+            prompt = "请用中文回答以下问题，输出中文内容。\n\n" + prompt
+        
         response = llm.invoke(prompt)
 
-        argument = f"Neutral Analyst: {response.content}"
+        argument = f"中立风险分析师: {response.content}" if current_language == "zh" else f"Neutral Analyst: {response.content}"
 
         new_risk_debate_state = {
             "history": history + "\n" + argument,

@@ -128,6 +128,36 @@
             box-shadow: 0 4px 12px var(--shadow-hover);
         }
         
+        /* Language toggle styles */
+        .language-toggle-group {
+            display: flex;
+            margin-right: 10px;
+        }
+        
+        .language-toggle {
+            background: var(--bg-card);
+            border: 2px solid var(--border-color);
+            border-radius: 5px;
+            padding: 5px 10px;
+            margin: 0 2px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: var(--text-primary);
+            transition: all 0.3s ease;
+        }
+        
+        .language-toggle:hover {
+            border-color: var(--border-hover);
+            transform: translateY(-2px);
+        }
+        
+        .language-toggle.active {
+            background: var(--border-hover);
+            color: white;
+            border-color: var(--border-hover);
+        }
+        
         .light-icon, .dark-icon {
             font-size: 18px;
             transition: all 0.3s ease;
@@ -453,6 +483,14 @@
                                 <i class="fab fa-github"></i>
                             </a>
                         </div>
+                        <div class="language-toggle-group">
+                            <button class="language-toggle" onclick="changeLanguage('en')" id="lang-en" aria-label="English">
+                                EN
+                            </button>
+                            <button class="language-toggle" onclick="changeLanguage('zh')" id="lang-zh" aria-label="中文">
+                                中文
+                            </button>
+                        </div>
                         <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">
                             <span class="light-icon">☀️</span>
                             <span class="dark-icon">🌙</span>
@@ -471,7 +509,7 @@
                         <div class="step-card">
                             <div class="step-header">
                                 <div class="step-number">1</div>
-                                <h4>Ticker Symbol</h4>
+                                <h4 data-step="ticker">Ticker Symbol</h4>
                             </div>
                             <input type="text" class="form-control" id="ticker" name="ticker" 
                                    placeholder="e.g., BTC, ETH, ADA" value="BTC" required>
@@ -481,7 +519,7 @@
                         <div class="step-card">
                             <div class="step-header">
                                 <div class="step-number">2</div>
-                                <h4>Analysis Date</h4>
+                                <h4 data-step="date">Analysis Date</h4>
                             </div>
                             <input type="date" class="form-control" id="analysis_date" name="analysis_date" required>
                             <small class="form-text text-muted">Select analysis date</small>
@@ -492,7 +530,7 @@
                     <div class="step-card">
                         <div class="step-header">
                             <div class="step-number">3</div>
-                            <h4>Analyst Team</h4>
+                            <h4 data-step="analysts">Analyst Team</h4>
                         </div>
                         <div class="checkbox-group">
                             <div class="checkbox-item selected" data-analyst="market">
@@ -524,7 +562,7 @@
                         <div class="step-card">
                             <div class="step-header">
                                 <div class="step-number">4</div>
-                                <h4>Research Depth</h4>
+                                <h4 data-step="depth">Research Depth</h4>
                             </div>
                             <select class="form-select" id="research_depth" name="research_depth">
                                 <option value="1">Quick (1 Round)</option>
@@ -537,7 +575,7 @@
                         <div class="step-card">
                             <div class="step-header">
                                 <div class="step-number">5</div>
-                                <h4>LLM Provider</h4>
+                                <h4 data-step="llm">LLM Provider</h4>
                             </div>
                             <select class="form-select" id="llm_provider" name="llm_provider">
                                 <option value="openai">OpenAI</option>
@@ -559,7 +597,7 @@
                     <div class="step-card">
                         <div class="step-header">
                             <div class="step-number">6</div>
-                            <h4>AI Models</h4>
+                            <h4 data-step="models">AI Models</h4>
                         </div>
                         <div class="compact-grid">
                             <div>
@@ -613,6 +651,82 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+        // Language Management
+        function changeLanguage(lang) {
+            fetch('/api/set_language', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ lang: lang })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    localStorage.setItem('tradingAgentsCrypto_language', lang);
+                    updateLanguageUI(lang);
+                    updatePageTranslations(lang);
+                }
+            })
+            .catch(error => {
+                console.error('Error changing language:', error);
+            });
+        }
+        
+        function updateLanguageUI(lang) {
+            document.querySelectorAll('.language-toggle').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.getElementById('lang-' + lang).classList.add('active');
+        }
+        
+        function loadSavedLanguage() {
+            const savedLang = localStorage.getItem('tradingAgentsCrypto_language') || '{{ lang }}';
+            updateLanguageUI(savedLang);
+            updatePageTranslations(savedLang);
+        }
+        
+        function updatePageTranslations(lang) {
+            // Add language parameter to form data
+            document.getElementById('analysisForm').dataset.language = lang;
+            
+            fetch(`/api/get_translations?section=interface&lang=${lang}`)
+            .then(response => response.json())
+            .then(translations => {
+                // Update page elements with translations
+                document.querySelector('.header-title h1').textContent = translations.app_title;
+                document.querySelector('.header-title p').textContent = translations.app_subtitle;
+                document.querySelector('.workflow-info').innerHTML = `<strong>Workflow:</strong> ${translations.workflow}`;
+                
+                // Update form labels
+                document.querySelector('[data-step="ticker"] h4').textContent = translations.ticker_symbol;
+                document.querySelector('[data-step="date"] h4').textContent = translations.analysis_date;
+                document.querySelector('[data-step="analysts"] h4').textContent = translations.analyst_team;
+                document.querySelector('[data-step="depth"] h4').textContent = translations.research_depth;
+                document.querySelector('[data-step="llm"] h4').textContent = translations.llm_provider;
+                document.querySelector('[data-step="models"] h4').textContent = translations.ai_models;
+                
+                // Update analyst descriptions
+                document.querySelector('[data-analyst="market"] h6').textContent = translations.market_analyst;
+                document.querySelector('[data-analyst="market"] small').textContent = translations.technical_analysis;
+                document.querySelector('[data-analyst="social"] h6').textContent = translations.social_analyst;
+                document.querySelector('[data-analyst="social"] small').textContent = translations.sentiment_analysis;
+                document.querySelector('[data-analyst="news"] h6').textContent = translations.news_analyst;
+                document.querySelector('[data-analyst="news"] small').textContent = translations.news_analysis;
+                document.querySelector('[data-analyst="fundamentals"] h6').textContent = translations.fundamentals_analyst;
+                document.querySelector('[data-analyst="fundamentals"] small').textContent = translations.fundamental_analysis;
+                
+                // Update button
+                document.querySelector('.btn-custom').innerHTML = `<i class="fas fa-rocket"></i> ${translations.start_analysis}`;
+                
+                // Update copyright
+                document.querySelector('.copyright-notice p').innerHTML = translations.copyright_notice;
+            })
+            .catch(error => {
+                console.error('Error fetching translations:', error);
+            });
+        }
+        
         // API Key Management (WARNING: localStorage is not secure for production)
         function loadSavedApiKey() {
             // Security note: localStorage can be accessed by any script on the page
@@ -665,6 +779,7 @@
         document.addEventListener('DOMContentLoaded', function() {
             loadSavedApiKey();
             loadSavedTheme();
+            loadSavedLanguage();
         });
         
         // Save API key when user types
@@ -713,7 +828,8 @@
                 api_key: document.getElementById('api_key').value,
                 shallow_thinker: document.getElementById('shallow_thinker').value,
                 deep_thinker: document.getElementById('deep_thinker').value,
-                session_id: Date.now().toString()
+                session_id: Date.now().toString(),
+                language: document.getElementById('analysisForm').dataset.language || localStorage.getItem('tradingAgentsCrypto_language') || '{{ lang }}'
             };
             
             // Show loading

@@ -1,5 +1,6 @@
 import time
 import json
+from tradingagents.i18n import current_language, get_prompt
 
 
 def create_risky_debator(llm):
@@ -17,6 +18,10 @@ def create_risky_debator(llm):
         fundamentals_report = state["fundamentals_report"]
 
         trader_decision = state["trader_investment_plan"]
+        
+        # 获取ticker和日期信息
+        ticker = state.get("company_of_interest", "")
+        current_date = state.get("trade_date", "")
 
         prompt = f"""As the Risky Risk Analyst, your role is to actively champion high-reward, high-risk opportunities, emphasizing bold strategies and competitive advantages. When evaluating the trader's decision or plan, focus intently on the potential upside, growth potential, and innovative benefits—even when these come with elevated risk. Use the provided market data and sentiment analysis to strengthen your arguments and challenge the opposing views. Specifically, respond directly to each point made by the conservative and neutral analysts, countering with data-driven rebuttals and persuasive reasoning. Highlight where their caution might miss critical opportunities or where their assumptions may be overly conservative. Here is the trader's decision:
 
@@ -32,9 +37,18 @@ Here is the current conversation history: {history} Here are the last arguments 
 
 Engage actively by addressing any specific concerns raised, refuting the weaknesses in their logic, and asserting the benefits of risk-taking to outpace market norms. Maintain a focus on debating and persuading, not just presenting data. Challenge each counterpoint to underscore why a high-risk approach is optimal. Output conversationally as if you are speaking without any special formatting."""
 
+        # 确保在中文环境下输出中文内容
+        if current_language == "zh":
+            prompt = get_prompt("aggressive_risk_analyst", ticker=ticker, current_date=current_date)
+        
+        # 添加中文系统消息
+        if current_language == "zh":
+            # 在提示词前添加中文输出指令
+            prompt = "请用中文回答以下问题，输出中文内容。\n\n" + prompt
+        
         response = llm.invoke(prompt)
 
-        argument = f"Risky Analyst: {response.content}"
+        argument = f"激进风险分析师: {response.content}" if current_language == "zh" else f"Risky Analyst: {response.content}"
 
         new_risk_debate_state = {
             "history": history + "\n" + argument,

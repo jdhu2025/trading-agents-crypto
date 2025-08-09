@@ -1,6 +1,8 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 import time
 import json
+import traceback
+from tradingagents.i18n import get_prompt, current_language
 
 
 def _is_crypto_symbol(symbol: str) -> bool:
@@ -49,110 +51,95 @@ def _is_crypto_symbol(symbol: str) -> bool:
     return False
 
 
-def create_market_analyst(llm, toolkit):
-
-    def market_analyst_node(state):
-        current_date = state["trade_date"]
-        ticker = state["company_of_interest"]
-        company_name = state["company_of_interest"]
-
-        # Check if we're dealing with crypto or stocks
-        is_crypto = _is_crypto_symbol(ticker)
+def market_analyst_node(llm, memory=None):
+    """市场分析师节点"""
+    from langchain.prompts import ChatPromptTemplate
+    from langchain.chains import LLMChain
+    
+    # 创建市场分析师提示模板
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", get_prompt("market_analyst_system")),
+        ("human", get_prompt("market_analyst_task", ticker="{ticker}", current_date="{current_date}", market_data="{market_data}")),
+    ])
+    
+    # 创建市场分析师链
+    chain = LLMChain(llm=llm, prompt=prompt)
+    
+    def market_analyst_node_inner(state):
+        """市场分析师节点函数"""
+        print(f"[DEBUG] Market Analyst processing state: {state.keys()}")
         
-        if is_crypto:
-            # Use crypto-specific tools
-            tools = [toolkit.get_crypto_price_history, toolkit.get_crypto_technical_analysis]
-            
-            system_message = (
-                """You are a cryptocurrency technical analyst tasked with analyzing crypto markets. Your role is to provide comprehensive technical analysis for cryptocurrency trading. Focus on crypto-specific patterns and indicators that are most relevant for digital assets.
-
-Key areas to analyze for cryptocurrency:
-- Price action and trend analysis
-- Volume patterns and market liquidity
-- Support and resistance levels
-- Market volatility and risk assessment
-- Momentum indicators and their reliability in crypto markets
-- Market sentiment and psychological levels
-
-Please write a very detailed and nuanced report of the trends you observe in the cryptocurrency market. Analyze both short-term and long-term trends. Do not simply state the trends are mixed, provide detailed and fine-grained analysis and insights that may help crypto traders make decisions. Consider the unique characteristics of cryptocurrency markets such as 24/7 trading, higher volatility, and sentiment-driven movements."""
-                + """ Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read."""
-            )
+        # 获取ticker和date，兼容不同的键名
+        if "ticker" in state:
+            ticker = state["ticker"]
+        elif "company_of_interest" in state:
+            ticker = state["company_of_interest"]
         else:
-            # Use stock-specific tools (original functionality)
-            if toolkit.config["online_tools"]:
-                tools = [
-                    toolkit.get_YFin_data_online,
-                    toolkit.get_stockstats_indicators_report_online,
-                ]
-            else:
-                tools = [
-                    toolkit.get_YFin_data,
-                    toolkit.get_stockstats_indicators_report,
-                ]
-
-            system_message = (
-                """You are a trading assistant tasked with analyzing financial markets. Your role is to select the **most relevant indicators** for a given market condition or trading strategy from the following list. The goal is to choose up to **8 indicators** that provide complementary insights without redundancy. Categories and each category's indicators are:
-
-Moving Averages:
-- close_50_sma: 50 SMA: A medium-term trend indicator. Usage: Identify trend direction and serve as dynamic support/resistance. Tips: It lags price; combine with faster indicators for timely signals.
-- close_200_sma: 200 SMA: A long-term trend benchmark. Usage: Confirm overall market trend and identify golden/death cross setups. Tips: It reacts slowly; best for strategic trend confirmation rather than frequent trading entries.
-- close_10_ema: 10 EMA: A responsive short-term average. Usage: Capture quick shifts in momentum and potential entry points. Tips: Prone to noise in choppy markets; use alongside longer averages for filtering false signals.
-
-MACD Related:
-- macd: MACD: Computes momentum via differences of EMAs. Usage: Look for crossovers and divergence as signals of trend changes. Tips: Confirm with other indicators in low-volatility or sideways markets.
-- macds: MACD Signal: An EMA smoothing of the MACD line. Usage: Use crossovers with the MACD line to trigger trades. Tips: Should be part of a broader strategy to avoid false positives.
-- macdh: MACD Histogram: Shows the gap between the MACD line and its signal. Usage: Visualize momentum strength and spot divergence early. Tips: Can be volatile; complement with additional filters in fast-moving markets.
-
-Momentum Indicators:
-- rsi: RSI: Measures momentum to flag overbought/oversold conditions. Usage: Apply 70/30 thresholds and watch for divergence to signal reversals. Tips: In strong trends, RSI may remain extreme; always cross-check with trend analysis.
-
-Volatility Indicators:
-- boll: Bollinger Middle: A 20 SMA serving as the basis for Bollinger Bands. Usage: Acts as a dynamic benchmark for price movement. Tips: Combine with the upper and lower bands to effectively spot breakouts or reversals.
-- boll_ub: Bollinger Upper Band: Typically 2 standard deviations above the middle line. Usage: Signals potential overbought conditions and breakout zones. Tips: Confirm signals with other tools; prices may ride the band in strong trends.
-- boll_lb: Bollinger Lower Band: Typically 2 standard deviations below the middle line. Usage: Indicates potential oversold conditions. Tips: Use additional analysis to avoid false reversal signals.
-- atr: ATR: Averages true range to measure volatility. Usage: Set stop-loss levels and adjust position sizes based on current market volatility. Tips: It's a reactive measure, so use it as part of a broader risk management strategy.
-
-Volume-Based Indicators:
-- vwma: VWMA: A moving average weighted by volume. Usage: Confirm trends by integrating price action with volume data. Tips: Watch for skewed results from volume spikes; use in combination with other volume analyses.
-
-- Select indicators that provide diverse and complementary information. Avoid redundancy (e.g., do not select both rsi and stochrsi). Also briefly explain why they are suitable for the given market context. When you tool call, please use the exact name of the indicators provided above as they are defined parameters, otherwise your call will fail. Please make sure to call get_YFin_data first to retrieve the CSV that is needed to generate indicators. Write a very detailed and nuanced report of the trends you observe. Do not simply state the trends are mixed, provide detailed and finegrained analysis and insights that may help traders make decisions."""
-            + """ Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read."""
-        )
-
-        prompt = ChatPromptTemplate.from_messages(
-            [
-                (
-                    "system",
-                    "You are a helpful AI assistant, collaborating with other assistants."
-                    " Use the provided tools to progress towards answering the question."
-                    " If you are unable to fully answer, that's OK; another assistant with different tools"
-                    " will help where you left off. Execute what you can to make progress."
-                    " If you or any other assistant has the FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** or deliverable,"
-                    " prefix your response with FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** so the team knows to stop."
-                    " You have access to the following tools: {tool_names}.\n{system_message}"
-                    "For your reference, the current date is {current_date}. The company we want to look at is {ticker}",
-                ),
-                MessagesPlaceholder(variable_name="messages"),
-            ]
-        )
-
-        prompt = prompt.partial(system_message=system_message)
-        prompt = prompt.partial(tool_names=", ".join([tool.name for tool in tools]))
-        prompt = prompt.partial(current_date=current_date)
-        prompt = prompt.partial(ticker=ticker)
-
-        chain = prompt | llm.bind_tools(tools)
-
-        result = chain.invoke(state["messages"])
-
-        report = ""
-
-        if len(result.tool_calls) == 0:
-            report = result.content
-       
-        return {
-            "messages": [result],
-            "market_report": report,
+            print("[ERROR] No ticker or company_of_interest found in state")
+            return {"market_report": "无法获取股票代码信息"}
+        
+        if "current_date" in state:
+            current_date = state["current_date"]
+        elif "trade_date" in state:
+            current_date = state["trade_date"]
+        else:
+            print("[ERROR] No current_date or trade_date found in state")
+            return {"market_report": "无法获取日期信息"}
+        
+        # 获取市场数据
+        try:
+            from tradingagents.dataflows.yfin_utils import get_market_data
+            market_data = get_market_data(ticker, current_date)
+            print(f"[DEBUG] Got market data for {ticker} on {current_date}")
+        except Exception as e:
+            print(f"[ERROR] Failed to get market data: {str(e)}")
+            market_data = "Error fetching market data. Using placeholder data for analysis."
+        
+        # 构建消息
+        messages = {
+            "ticker": ticker,
+            "current_date": current_date,
+            "market_data": market_data
         }
+        
+        # 添加到状态
+        state["messages"] = messages
+        
+        # 最多尝试3次
+        max_retries = 3
+        retry_delay = 5  # 秒
+        
+        for attempt in range(max_retries):
+            try:
+                print(f"[DEBUG] Market Analyst attempt {attempt+1}/{max_retries}")
+                result = chain.invoke(state["messages"])
+                market_report = result["text"]
+                
+                # 添加到内存
+                if memory:
+                    try:
+                        memory.add_situations(ticker, current_date, "market_analysis", market_report)
+                    except Exception as mem_error:
+                        print(f"[WARNING] Failed to add to memory: {str(mem_error)}")
+                
+                # 更新状态
+                return {"market_report": market_report}
+            except Exception as e:
+                print(f"[ERROR] Market Analyst attempt {attempt+1} failed: {str(e)}")
+                print(traceback.format_exc())
+                
+                if attempt < max_retries - 1:
+                    print(f"[INFO] Retrying in {retry_delay} seconds...")
+                    time.sleep(retry_delay)
+                    retry_delay *= 2  # 指数退避
+                else:
+                    print("[ERROR] All Market Analyst attempts failed")
+                    # 返回一个简单的报告，以便流程可以继续
+                    return {"market_report": f"无法完成市场分析。请检查API连接。错误: {str(e)}"}
+    
+    return market_analyst_node_inner
 
-    return market_analyst_node
+
+def create_market_analyst(llm, toolkit):
+    # 为了向后兼容，保留此函数但直接返回market_analyst_node
+    return market_analyst_node(llm) 

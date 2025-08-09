@@ -98,6 +98,36 @@
             transform: scale(1.05);
         }
         
+        /* Language toggle styles */
+        .language-toggle-group {
+            display: flex;
+            margin-right: 10px;
+        }
+        
+        .language-toggle {
+            background: var(--bg-panel);
+            border: 2px solid var(--border-color);
+            border-radius: 5px;
+            padding: 5px 10px;
+            margin: 0 2px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: bold;
+            color: var(--text-primary);
+            transition: all 0.3s ease;
+        }
+        
+        .language-toggle:hover {
+            border-color: var(--border-hover);
+            transform: translateY(-2px);
+        }
+        
+        .language-toggle.active {
+            background: var(--border-hover);
+            color: white;
+            border-color: var(--border-hover);
+        }
+        
         .light-icon, .dark-icon {
             font-size: 16px;
             transition: all 0.3s ease;
@@ -496,10 +526,10 @@
                     <p class="mb-0" id="analysisInfo">Analysis in progress...</p>
                 </div>
                 <div class="col-md-4 text-end">
-                    <button class="btn btn-export me-2" onclick="exportReport()">
+                    <button class="btn btn-export me-2" onclick="exportReport()" id="btn-export">
                         <i class="fas fa-download"></i> Export Report
                     </button>
-                    <button class="btn btn-restart me-2" onclick="restartAnalysis()">
+                    <button class="btn btn-restart me-2" onclick="restartAnalysis()" id="btn-restart">
                         <i class="fas fa-redo"></i> New Analysis
                     </button>
                     <div class="social-links">
@@ -511,6 +541,14 @@
                            class="social-link github" title="View on GitHub">
                             <i class="fab fa-github"></i>
                         </a>
+                    </div>
+                    <div class="language-toggle-group">
+                        <button class="language-toggle" onclick="changeLanguage('en')" id="lang-en" aria-label="English">
+                            EN
+                        </button>
+                        <button class="language-toggle" onclick="changeLanguage('zh')" id="lang-zh" aria-label="中文">
+                            中文
+                        </button>
                     </div>
                     <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">
                         <span class="light-icon">☀️</span>
@@ -539,7 +577,7 @@
         <div class="main-content">
             <!-- Agent Status Panel -->
             <div class="panel">
-                <h5><i class="fas fa-users"></i> Agent Status</h5>
+                <h5><i class="fas fa-users"></i> <span id="agent-status-title">Agent Status</span></h5>
                 <div id="agentStatus">
                     <div class="agent-status pending" data-agent="Market Analyst">
                         <div class="status-icon pending"><i class="fas fa-circle"></i></div>
@@ -609,7 +647,7 @@
             
             <!-- Messages Panel -->
             <div class="panel">
-                <h5><i class="fas fa-comments"></i> Analysis Messages</h5>
+                <h5><i class="fas fa-comments"></i> <span id="messages-title">Analysis Messages</span></h5>
                 <div id="messagesContainer">
                     <div class="loading-spinner">
                         <i class="fas fa-spinner fa-spin"></i>
@@ -620,7 +658,7 @@
             
             <!-- Reports Panel -->
             <div class="panel">
-                <h5><i class="fas fa-file-alt"></i> Analysis Reports</h5>
+                <h5><i class="fas fa-file-alt"></i> <span id="reports-title">Analysis Reports</span></h5>
                 <div id="reportsContainer">
                     <div class="loading-spinner">
                         <i class="fas fa-chart-area"></i>
@@ -643,6 +681,120 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+        // Language Management
+        function changeLanguage(lang) {
+            fetch('/api/set_language', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ lang: lang })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    localStorage.setItem('tradingAgentsCrypto_language', lang);
+                    updateLanguageUI(lang);
+                    updatePageTranslations(lang);
+                }
+            })
+            .catch(error => {
+                console.error('Error changing language:', error);
+            });
+        }
+        
+        function updateLanguageUI(lang) {
+            document.querySelectorAll('.language-toggle').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.getElementById('lang-' + lang).classList.add('active');
+        }
+        
+        function loadSavedLanguage() {
+            const savedLang = localStorage.getItem('tradingAgentsCrypto_language') || '{{ lang }}';
+            updateLanguageUI(savedLang);
+            updatePageTranslations(savedLang);
+        }
+        
+        function updatePageTranslations(lang) {
+            fetch(`/api/get_translations?section=interface&lang=${lang}`)
+            .then(response => response.json())
+            .then(translations => {
+                // Update page elements with translations
+                document.querySelector('h2').innerHTML = `<i class="fas fa-chart-line"></i> ${translations.dashboard_title}`;
+                document.getElementById('agent-status-title').textContent = translations.agent_status;
+                document.getElementById('messages-title').textContent = translations.analysis_messages;
+                document.getElementById('reports-title').textContent = translations.analysis_reports;
+                document.getElementById('btn-export').innerHTML = `<i class="fas fa-download"></i> ${translations.export_report}`;
+                document.getElementById('btn-restart').innerHTML = `<i class="fas fa-redo"></i> ${translations.new_analysis}`;
+                
+                // Update agent status descriptions
+                updateAgentLabels(translations);
+                
+                // Update waiting messages
+                document.querySelectorAll('.loading-spinner p').forEach(el => {
+                    if (el.textContent.includes('Waiting for analysis')) {
+                        el.textContent = translations.waiting_for_analysis;
+                    } else if (el.textContent.includes('Reports will appear')) {
+                        el.textContent = translations.reports_will_appear;
+                    }
+                });
+                
+                // Update copyright
+                document.querySelector('.copyright-notice p').innerHTML = translations.copyright_notice;
+                
+                // Update section titles in reports
+                updateReportSectionTitles(translations);
+            })
+            .catch(error => {
+                console.error('Error fetching translations:', error);
+            });
+        }
+        
+        function updateAgentLabels(translations) {
+            const agentLabels = {
+                "Market Analyst": { title: translations.market_analyst, desc: translations.technical_analysis },
+                "Social Analyst": { title: translations.social_analyst, desc: translations.sentiment_analysis },
+                "News Analyst": { title: translations.news_analyst, desc: translations.news_analysis },
+                "Fundamentals Analyst": { title: translations.fundamentals_analyst, desc: translations.fundamental_analysis },
+                "Bull Researcher": { title: translations.bull_researcher, desc: translations.bullish_research },
+                "Bear Researcher": { title: translations.bear_researcher, desc: translations.bearish_research },
+                "Research Manager": { title: translations.research_manager, desc: translations.research_coordination },
+                "Trader": { title: translations.trader, desc: translations.trading_strategy },
+                "Portfolio Manager": { title: translations.portfolio_manager, desc: translations.portfolio_decisions }
+            };
+            
+            document.querySelectorAll('.agent-status').forEach(el => {
+                const agent = el.getAttribute('data-agent');
+                if (agent in agentLabels) {
+                    const strong = el.querySelector('strong');
+                    const small = el.querySelector('.small');
+                    if (strong) strong.textContent = agentLabels[agent].title;
+                    if (small) small.textContent = agentLabels[agent].desc;
+                }
+            });
+        }
+        
+        function updateReportSectionTitles(translations) {
+            const sectionTitles = {
+                'market_report': translations.market_report,
+                'sentiment_report': translations.sentiment_report,
+                'news_report': translations.news_report,
+                'fundamentals_report': translations.fundamentals_report,
+                'investment_plan': translations.investment_plan,
+                'trader_investment_plan': translations.trader_investment_plan,
+                'final_trade_decision': translations.final_trade_decision
+            };
+            
+            document.querySelectorAll('.report-section').forEach(section => {
+                const sectionKey = section.getAttribute('data-section');
+                if (sectionKey && sectionTitles[sectionKey]) {
+                    const title = section.querySelector('h6');
+                    if (title) title.textContent = sectionTitles[sectionKey];
+                }
+            });
+        }
+        
         // Get session ID from URL
         const urlParams = new URLSearchParams(window.location.search);
         const sessionId = urlParams.get('session');
@@ -666,8 +818,9 @@
             document.documentElement.setAttribute('data-theme', savedTheme);
         }
         
-        // Load saved theme on page load
+        // Load saved theme and language on page load
         loadSavedTheme();
+        loadSavedLanguage();
         
         // Initialize WebSocket connection
         const socket = io();
@@ -829,15 +982,39 @@
             sectionElement.setAttribute('data-section', section);
             sectionElement.className = 'report-section mb-4';
             
-            const sectionTitles = {
-                'market_report': 'Market Analysis',
-                'sentiment_report': 'Social Sentiment',
-                'news_report': 'News Analysis',
-                'fundamentals_report': 'Fundamentals Analysis',
-                'investment_plan': 'Research Team Decision',
-                'trader_investment_plan': 'Trading Plan',
-                'final_trade_decision': 'Portfolio Management Decision'
-            };
+            // Get translations for current language
+            fetch(`/api/get_translations?section=interface&lang=${localStorage.getItem('tradingAgentsCrypto_language') || '{{ lang }}'}`)
+            .then(response => response.json())
+            .then(translations => {
+                const sectionTitles = {
+                    'market_report': translations.market_report || 'Market Analysis',
+                    'sentiment_report': translations.sentiment_report || 'Social Sentiment',
+                    'news_report': translations.news_report || 'News Analysis',
+                    'fundamentals_report': translations.fundamentals_report || 'Fundamentals Analysis',
+                    'investment_plan': translations.investment_plan || 'Research Team Decision',
+                    'trader_investment_plan': translations.trader_investment_plan || 'Trading Plan',
+                    'final_trade_decision': translations.final_trade_decision || 'Portfolio Management Decision'
+                };
+                
+                renderSection(sectionElement, section, content, sectionTitles);
+            })
+            .catch(error => {
+                // Fallback to default English titles if translation fetch fails
+                const sectionTitles = {
+                    'market_report': 'Market Analysis',
+                    'sentiment_report': 'Social Sentiment',
+                    'news_report': 'News Analysis',
+                    'fundamentals_report': 'Fundamentals Analysis',
+                    'investment_plan': 'Research Team Decision',
+                    'trader_investment_plan': 'Trading Plan',
+                    'final_trade_decision': 'Portfolio Management Decision'
+                };
+                
+                renderSection(sectionElement, section, content, sectionTitles);
+            });
+        }
+        
+        function renderSection(sectionElement, section, content, sectionTitles) {
             
             sectionElement.innerHTML = `
                 <h6 class="text-primary">${sectionTitles[section] || section}</h6>
@@ -845,8 +1022,8 @@
                 <hr>
             `;
             
-            container.appendChild(sectionElement);
-            container.scrollTop = container.scrollHeight;
+            document.getElementById('reportsContainer').appendChild(sectionElement);
+            document.getElementById('reportsContainer').scrollTop = document.getElementById('reportsContainer').scrollHeight;
         }
         
         function exportReport() {

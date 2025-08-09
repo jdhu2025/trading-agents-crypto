@@ -10,7 +10,8 @@ import os
 import re
 
 from tradingagents.graph.trading_graph import TradingAgentsGraph
-from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.config.default import DEFAULT_CONFIG
+from tradingagents.i18n import set_language, get_text, current_language
 
 # Security utility for safe logging
 def safe_log_config(config: Dict) -> Dict:
@@ -138,11 +139,23 @@ def cleanup_session_collections(session_id):
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    # Get language preference from query parameter or cookie
+    lang = request.args.get('lang', request.cookies.get('language', 'en'))
+    if lang in ['en', 'zh']:
+        set_language(lang)
+    
+    # Pass the current language to the template
+    return render_template('index.html', lang=current_language)
 
 @app.route('/analysis')
 def analysis_page():
-    return render_template('analysis.html')
+    # Get language preference from query parameter or cookie
+    lang = request.args.get('lang', request.cookies.get('language', 'en'))
+    if lang in ['en', 'zh']:
+        set_language(lang)
+    
+    # Pass the current language to the template
+    return render_template('analysis.html', lang=current_language)
 
 @app.route('/health')
 def health_check():
@@ -152,6 +165,36 @@ def health_check():
         'timestamp': datetime.datetime.now().isoformat(),
         'service': 'TradingAgents Crypto'
     })
+
+@app.route('/api/set_language', methods=['POST'])
+def change_language():
+    """API endpoint to change language"""
+    data = request.json
+    lang = data.get('language', 'en')
+    
+    if lang in ['en', 'zh']:
+        set_language(lang)
+        response = jsonify({'status': 'success', 'language': lang})
+        response.set_cookie('language', lang, max_age=30*24*60*60)  # 30 days
+        return response
+    else:
+        return jsonify({'status': 'error', 'message': 'Unsupported language'}), 400
+
+@app.route('/api/get_translations', methods=['GET'])
+def get_translations():
+    """API endpoint to get translations for the current language"""
+    from tradingagents.i18n import translations
+    
+    section = request.args.get('section', 'interface')
+    lang = request.args.get('lang', current_language)
+    
+    if lang not in ['en', 'zh']:
+        lang = 'en'
+    
+    if section in translations and lang in translations[section]:
+        return jsonify(translations[section][lang])
+    else:
+        return jsonify({'error': 'Section or language not found'}), 404
 
 @app.route('/api/start_analysis', methods=['POST'])
 def start_analysis():
@@ -195,7 +238,8 @@ def run_analysis_background(session_id: str, config: Dict):
             'shallow_thinker': config['shallow_thinker'],
             'deep_thinker': config['deep_thinker'],
             'research_depth': config['research_depth'],
-            'session_id': session_id  # Add session ID for unique memory collections
+            'session_id': session_id,  # Add session ID for unique memory collections
+            'language': config.get('language', 'en')  # Add language preference
         })
         
         if not is_production():

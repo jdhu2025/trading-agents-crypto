@@ -186,12 +186,14 @@ def get_crypto_price_data(
 
 def get_crypto_market_data(
     symbol: Annotated[str, "Cryptocurrency symbol like BTC, ETH"],
+    curr_date: Annotated[str, "Current date in yyyy-mm-dd format"] = None,
 ) -> str:
     """
     Get current market data for a cryptocurrency
     
     Args:
         symbol: Crypto symbol (e.g., 'BTC', 'ETH', 'ADA')
+        curr_date: Current date in yyyy-mm-dd format (optional, for API compatibility)
     
     Returns:
         String representation of market data

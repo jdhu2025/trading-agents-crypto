@@ -1,6 +1,8 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 import time
 import json
+import traceback
+from tradingagents.i18n import get_prompt, current_language
 
 
 def _is_crypto_symbol(symbol: str) -> bool:
@@ -51,75 +53,149 @@ def _is_crypto_symbol(symbol: str) -> bool:
 
 def create_fundamentals_analyst(llm, toolkit):
     def fundamentals_analyst_node(state):
-        current_date = state["trade_date"]
-        ticker = state["company_of_interest"]
-        company_name = state["company_of_interest"]
-
-        # Check if we're dealing with crypto or stocks
-        is_crypto = _is_crypto_symbol(ticker)
-        
-        if is_crypto:
-            # Use crypto-specific tools
-            tools = [toolkit.get_crypto_fundamentals_analysis, toolkit.get_crypto_market_analysis]
+        try:
+            print(f"[DEBUG] Fundamentals Analyst processing state: {state.keys()}")
             
-            system_message = (
-                "You are a cryptocurrency fundamental analyst tasked with analyzing fundamental information about a cryptocurrency. Please write a comprehensive report of the cryptocurrency's fundamental information such as market capitalization, supply mechanics, token economics, network metrics, adoption indicators, and market positioning to gain a full view of the cryptocurrency's fundamental value proposition to inform traders. "
-                "Focus on crypto-specific metrics like: market cap rank, circulating vs total supply, trading volume patterns, network activity, developer ecosystem, regulatory environment, community strength, and technology fundamentals. "
-                "Make sure to include as much detail as possible. Do not simply state the trends are mixed, provide detailed and fine-grained analysis and insights that may help crypto traders make decisions."
-                + " Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read.",
-            )
-        else:
-            # Use stock-specific tools (original functionality)
-            if toolkit.config["online_tools"]:
-                tools = [toolkit.get_fundamentals_openai]
+            # 获取ticker和date，兼容不同的键名
+            if "ticker" in state:
+                ticker = state["ticker"]
+            elif "company_of_interest" in state:
+                ticker = state["company_of_interest"]
             else:
-                tools = [
-                    toolkit.get_finnhub_company_insider_sentiment,
-                    toolkit.get_finnhub_company_insider_transactions,
-                    toolkit.get_simfin_balance_sheet,
-                    toolkit.get_simfin_cashflow,
-                    toolkit.get_simfin_income_stmt,
-                ]
+                print("[ERROR] No ticker or company_of_interest found in state")
+                return {"fundamentals_report": "无法获取股票代码信息"}
+            
+            if "current_date" in state:
+                current_date = state["current_date"]
+            elif "trade_date" in state:
+                current_date = state["trade_date"]
+            else:
+                print("[ERROR] No current_date or trade_date found in state")
+                return {"fundamentals_report": "无法获取日期信息"}
 
-            system_message = (
-                "You are a researcher tasked with analyzing fundamental information over the past week about a company. Please write a comprehensive report of the company's fundamental information such as financial documents, company profile, basic company financials, company financial history, insider sentiment and insider transactions to gain a full view of the company's fundamental information to inform traders. Make sure to include as much detail as possible. Do not simply state the trends are mixed, provide detailed and finegrained analysis and insights that may help traders make decisions."
-                + " Make sure to append a Markdown table at the end of the report to organize key points in the report, organized and easy to read.",
+            # Check if we're dealing with crypto or stocks
+            is_crypto = _is_crypto_symbol(ticker)
+            
+            if is_crypto:
+                # Use crypto-specific tools
+                tools = [toolkit.get_crypto_fundamentals_analysis, toolkit.get_crypto_market_analysis]
+            else:
+                # Use stock-specific tools (original functionality)
+                if toolkit.config["online_tools"]:
+                    tools = [toolkit.get_fundamentals_openai]
+                else:
+                    tools = [
+                        toolkit.get_finnhub_company_insider_sentiment,
+                        toolkit.get_finnhub_company_insider_transactions,
+                        toolkit.get_simfin_balance_sheet,
+                        toolkit.get_simfin_cashflow,
+                        toolkit.get_simfin_income_stmt,
+                    ]
+
+            # 使用i18n模块获取提示
+            system_message = get_prompt("fundamentals_analyst", ticker=ticker, current_date=current_date)
+
+            prompt = ChatPromptTemplate.from_messages(
+                [
+                    (
+                        "system",
+                        "You are a helpful AI assistant, collaborating with other assistants."
+                        " Use the provided tools to progress towards answering the question."
+                        " If you are unable to fully answer, that's OK; another assistant with different tools"
+                        " will help where you left off. Execute what you can to make progress."
+                        " If you or any other assistant has the FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** or deliverable,"
+                        " prefix your response with FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** so the team knows to stop."
+                        " You have access to the following tools: {tool_names}.\n{system_message}"
+                        "For your reference, the current date is {current_date}. The company we want to look at is {ticker}",
+                    ),
+                    MessagesPlaceholder(variable_name="messages"),
+                ]
             )
 
-        prompt = ChatPromptTemplate.from_messages(
-            [
-                (
-                    "system",
-                    "You are a helpful AI assistant, collaborating with other assistants."
-                    " Use the provided tools to progress towards answering the question."
-                    " If you are unable to fully answer, that's OK; another assistant with different tools"
-                    " will help where you left off. Execute what you can to make progress."
-                    " If you or any other assistant has the FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** or deliverable,"
-                    " prefix your response with FINAL TRANSACTION PROPOSAL: **BUY/HOLD/SELL** so the team knows to stop."
-                    " You have access to the following tools: {tool_names}.\n{system_message}"
-                    "For your reference, the current date is {current_date}. The company we want to look at is {ticker}",
-                ),
-                MessagesPlaceholder(variable_name="messages"),
-            ]
-        )
+            prompt = prompt.partial(system_message=system_message)
+            prompt = prompt.partial(tool_names=", ".join([tool.name for tool in tools]))
+            prompt = prompt.partial(current_date=current_date)
+            prompt = prompt.partial(ticker=ticker)
 
-        prompt = prompt.partial(system_message=system_message)
-        prompt = prompt.partial(tool_names=", ".join([tool.name for tool in tools]))
-        prompt = prompt.partial(current_date=current_date)
-        prompt = prompt.partial(ticker=ticker)
+            # 最多尝试3次
+            max_retries = 3
+            retry_delay = 5  # 秒
+            
+            result = None
+            for attempt in range(max_retries):
+                try:
+                    print(f"[DEBUG] Fundamentals Analyst attempt {attempt+1}/{max_retries}")
+                    chain = prompt | llm.bind_tools(tools)
+                    result = chain.invoke(state["messages"])
+                    break
+                except Exception as e:
+                    print(f"[ERROR] Fundamentals Analyst attempt {attempt+1} failed: {str(e)}")
+                    print(traceback.format_exc())
+                    
+                    if attempt < max_retries - 1:
+                        print(f"[INFO] Retrying in {retry_delay} seconds...")
+                        time.sleep(retry_delay)
+                        retry_delay *= 2  # 指数退避
+                    else:
+                        print("[ERROR] All Fundamentals Analyst attempts failed")
+                        return {"fundamentals_report": f"无法完成基本面分析。请检查API连接。错误: {str(e)}"}
 
-        chain = prompt | llm.bind_tools(tools)
+            report = ""
 
-        result = chain.invoke(state["messages"])
+            if result and len(result.tool_calls) == 0:
+                report = result.content
+            else:
+                # 如果有工具调用但没有生成报告，创建一个报告
+                # 根据当前语言设置不同的消息内容
+                if current_language == "zh":
+                    system_content = "您是一位基本面分析师。基于收集到的信息，请撰写一份关于公司基本面的全面分析报告。对于加密货币，重点关注项目基本面、技术和开发活动、代币经济学、网络指标、团队和治理以及竞争格局。将您的回应格式化为一份结构良好的基本面分析报告。"
+                    user_content = f"公司/代币: {ticker}\n日期: {current_date}\n\n请进行基本面分析并生成报告。"
+                else:
+                    system_content = "You are a fundamentals analyst. Based on the information gathered, please write a comprehensive fundamental analysis report for the company or cryptocurrency. For cryptocurrencies, focus on project fundamentals, technology and development activity, tokenomics, network metrics, team and governance, and competitive landscape. Format your response as a well-structured fundamental analysis report."
+                    user_content = f"Company/Token: {ticker}\nDate: {current_date}\n\nPlease perform fundamental analysis and generate a report."
+                    
+                messages = [
+                    {
+                        "role": "system", 
+                        "content": system_content
+                    },
+                    {
+                        "role": "user", 
+                        "content": user_content
+                    }
+                ]
+                
+                # 添加中文系统消息
+                if current_language == "zh":
+                    # 确保系统消息包含中文指令
+                    messages[0]["content"] = "请用中文回答以下问题，输出中文内容。\n" + messages[0]["content"]
 
-        report = ""
+                # 使用相同的LLM但不绑定工具
+                for attempt in range(max_retries):
+                    try:
+                        print(f"[DEBUG] Fundamentals Report generation attempt {attempt+1}/{max_retries}")
+                        final_result = llm.invoke(messages)
+                        report = final_result.content
+                        break
+                    except Exception as e:
+                        print(f"[ERROR] Fundamentals Report generation attempt {attempt+1} failed: {str(e)}")
+                        print(traceback.format_exc())
+                        
+                        if attempt < max_retries - 1:
+                            print(f"[INFO] Retrying in {retry_delay} seconds...")
+                            time.sleep(retry_delay)
+                            retry_delay *= 2
+                        else:
+                            print("[ERROR] All Fundamentals Report generation attempts failed")
+                            report = f"无法生成基本面分析报告。请检查API连接。错误: {str(e)}"
 
-        if len(result.tool_calls) == 0:
-            report = result.content
+            return {
+                "messages": [result] if result else [],
+                "fundamentals_report": report,
+            }
+        except Exception as e:
+            print(f"[ERROR] Fundamentals Analyst node failed: {str(e)}")
+            print(traceback.format_exc())
+            return {"fundamentals_report": f"基本面分析过程中发生错误: {str(e)}"}
 
-        return {
-            "messages": [result],
-            "fundamentals_report": report,
-        }
-
-    return fundamentals_analyst_node
+    return fundamentals_analyst_node 

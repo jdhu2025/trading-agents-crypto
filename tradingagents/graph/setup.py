@@ -8,6 +8,7 @@ from langgraph.prebuilt import ToolNode
 from tradingagents.agents import *
 from tradingagents.agents.utils.agent_states import AgentState
 from tradingagents.agents.utils.agent_utils import Toolkit
+from tradingagents.agents.managers.portfolio_manager import create_portfolio_manager
 
 from .conditional_logic import ConditionalLogic
 
@@ -107,6 +108,11 @@ class GraphSetup:
         risk_manager_node = create_risk_manager(
             self.deep_thinking_llm, self.risk_manager_memory
         )
+        
+        # 创建投资组合经理节点
+        portfolio_manager_node = create_portfolio_manager(
+            self.deep_thinking_llm, self.risk_manager_memory
+        )
 
         # Create workflow
         workflow = StateGraph(AgentState)
@@ -128,6 +134,7 @@ class GraphSetup:
         workflow.add_node("Neutral Analyst", neutral_analyst)
         workflow.add_node("Safe Analyst", safe_analyst)
         workflow.add_node("Risk Judge", risk_manager_node)
+        workflow.add_node("Portfolio Manager", portfolio_manager_node)  # 添加投资组合经理节点
 
         # Define edges
         # Start with the first analyst
@@ -172,8 +179,13 @@ class GraphSetup:
                 "Research Manager": "Research Manager",
             },
         )
+        
+        # 修改：确保 Research Manager 一定会连接到 Trader，不使用条件逻辑
         workflow.add_edge("Research Manager", "Trader")
+        
+        # 确保 Trader 节点连接到 Risky Analyst
         workflow.add_edge("Trader", "Risky Analyst")
+        
         workflow.add_conditional_edges(
             "Risky Analyst",
             self.conditional_logic.should_continue_risk_analysis,
@@ -199,7 +211,15 @@ class GraphSetup:
             },
         )
 
-        workflow.add_edge("Risk Judge", END)
+        # 修改风险管理器连接到投资组合经理
+        workflow.add_edge("Risk Judge", "Portfolio Manager")
+        
+        # 投资组合经理连接到END
+        workflow.add_edge("Portfolio Manager", END)
+
+        # 添加调试日志
+        print("[DEBUG] 图设置完成，节点连接顺序:")
+        print("[DEBUG] Research Manager -> Trader -> Risky Analyst -> ... -> Risk Judge -> Portfolio Manager -> END")
 
         # Compile and return
         return workflow.compile()

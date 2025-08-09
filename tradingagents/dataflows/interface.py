@@ -20,6 +20,10 @@ from tqdm import tqdm
 import yfinance as yf
 from openai import OpenAI
 from .config import get_config, set_config, DATA_DIR
+import requests
+import time
+import traceback
+from datetime import timedelta
 
 
 def get_finnhub_news(
@@ -829,7 +833,7 @@ def get_crypto_market_analysis(
     Returns:
         String containing market data and analysis
     """
-    return get_crypto_market_data(symbol)
+    return get_crypto_market_data(symbol, curr_date)
 
 
 def get_crypto_price_history(
@@ -933,3 +937,26 @@ def get_crypto_fundamentals_analysis(
 """
     
     return market_data + additional_context
+
+
+# 添加获取X平台(Twitter)KOL观点的函数
+def get_crypto_kol_insights(
+    symbol: Annotated[str, "Cryptocurrency symbol like BTC, ETH, ADA"],
+    curr_date: Annotated[str, "Current date in yyyy-mm-dd format"],
+    look_back_days: Annotated[int, "How many days to look back"] = 7,
+) -> str:
+    """
+    使用TwitterAPI.io API获取加密货币KOL在X平台(Twitter)上的观点
+    
+    Args:
+        symbol (str): 加密货币符号，如BTC, ETH, ADA
+        curr_date (str): 当前日期，格式为yyyy-mm-dd
+        look_back_days (int): 回溯天数，默认为7天
+        
+    Returns:
+        str: KOL观点分析报告
+    """
+    from tradingagents.dataflows.twitter_utils import get_kol_insights
+    
+    # 调用twitter_utils.py中的函数
+    return get_kol_insights(symbol, curr_date, look_back_days)

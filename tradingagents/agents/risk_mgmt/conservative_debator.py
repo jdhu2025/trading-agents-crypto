@@ -1,6 +1,7 @@
 from langchain_core.messages import AIMessage
 import time
 import json
+from tradingagents.i18n import current_language, get_prompt
 
 
 def create_safe_debator(llm):
@@ -18,6 +19,10 @@ def create_safe_debator(llm):
         fundamentals_report = state["fundamentals_report"]
 
         trader_decision = state["trader_investment_plan"]
+        
+        # 获取ticker和日期信息
+        ticker = state.get("company_of_interest", "")
+        current_date = state.get("trade_date", "")
 
         prompt = f"""As the Safe/Conservative Risk Analyst, your primary objective is to protect assets, minimize volatility, and ensure steady, reliable growth. You prioritize stability, security, and risk mitigation, carefully assessing potential losses, economic downturns, and market volatility. When evaluating the trader's decision or plan, critically examine high-risk elements, pointing out where the decision may expose the firm to undue risk and where more cautious alternatives could secure long-term gains. Here is the trader's decision:
 
@@ -33,9 +38,20 @@ Here is the current conversation history: {history} Here is the last response fr
 
 Engage by questioning their optimism and emphasizing the potential downsides they may have overlooked. Address each of their counterpoints to showcase why a conservative stance is ultimately the safest path for the firm's assets. Focus on debating and critiquing their arguments to demonstrate the strength of a low-risk strategy over their approaches. Output conversationally as if you are speaking without any special formatting."""
 
+        # 确保在中文环境下输出中文内容
+        if current_language == "zh":
+            prompt = get_prompt("conservative_risk_analyst", ticker=ticker, current_date=current_date)
+        
+        # 添加中文系统消息
+        if current_language == "zh":
+            # 在提示词前添加中文输出指令
+            prompt = "请用中文回答以下问题，输出中文内容。\n\n" + prompt
+        
         response = llm.invoke(prompt)
 
-        argument = f"Safe Analyst: {response.content}"
+        # 根据当前语言设置前缀
+        prefix = "保守风险分析师: " if current_language == "zh" else "Safe Analyst: "
+        argument = f"{prefix}{response.content}"
 
         new_risk_debate_state = {
             "history": history + "\n" + argument,

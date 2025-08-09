@@ -1,5 +1,6 @@
 from tradingagents.graph.trading_graph import TradingAgentsGraph
-from tradingagents.default_config import DEFAULT_CONFIG
+from tradingagents.config.default import DEFAULT_CONFIG
+from datetime import datetime
 
 # Create a custom config
 # config = DEFAULT_CONFIG.copy()
@@ -13,8 +14,11 @@ from tradingagents.default_config import DEFAULT_CONFIG
 # Initialize with custom config
 ta = TradingAgentsGraph(debug=True)
 
+# 获取当前日期
+current_date = datetime.now().strftime("%Y-%m-%d")
+
 # forward propagate with cryptocurrency
-_, decision = ta.propagate("BTC", "2024-05-10")
+decision = ta.propagate("BTC", current_date)
 print(decision)
 
 # Memorize mistakes and reflect

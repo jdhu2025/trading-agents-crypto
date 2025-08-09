@@ -84,6 +84,31 @@ class FinancialSituationMemory:
 
         return matched_results
 
+    def add_memory(self, memory_dict):
+        """Alias for add_situations for backward compatibility"""
+        if isinstance(memory_dict, dict) and "situation" in memory_dict and "recommendation" in memory_dict:
+            self.add_situations([(memory_dict["situation"], memory_dict["recommendation"])])
+        else:
+            # 如果格式不匹配，尝试其他可能的格式
+            if isinstance(memory_dict, dict):
+                situation = memory_dict.get("situation", "")
+                recommendation = memory_dict.get("recommendation", memory_dict.get("content", ""))
+                if situation and recommendation:
+                    self.add_situations([(situation, recommendation)])
+            elif isinstance(memory_dict, list):
+                # 如果是列表，尝试转换为适当的格式
+                situations_and_advice = []
+                for item in memory_dict:
+                    if isinstance(item, tuple) and len(item) == 2:
+                        situations_and_advice.append(item)
+                    elif isinstance(item, dict):
+                        situation = item.get("situation", "")
+                        recommendation = item.get("recommendation", item.get("content", ""))
+                        if situation and recommendation:
+                            situations_and_advice.append((situation, recommendation))
+                if situations_and_advice:
+                    self.add_situations(situations_and_advice)
+
 
 if __name__ == "__main__":
     # Example usage

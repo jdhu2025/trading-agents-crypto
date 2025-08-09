@@ -1,6 +1,7 @@
 from langchain_core.messages import AIMessage
 import time
 import json
+from tradingagents.i18n import get_prompt, current_language, current_language
 
 
 def create_bull_researcher(llm, memory):
@@ -22,29 +23,33 @@ def create_bull_researcher(llm, memory):
         for i, rec in enumerate(past_memories, 1):
             past_memory_str += rec["recommendation"] + "\n\n"
 
-        prompt = f"""You are a Bull Analyst advocating for investing in the stock. Your task is to build a strong, evidence-based case emphasizing growth potential, competitive advantages, and positive market indicators. Leverage the provided research and data to address concerns and counter bearish arguments effectively.
+        # 构建分析摘要
+        analysis_summary = f"Market Research: {market_research_report[:500]}...\n"
+        analysis_summary += f"Social Media Sentiment: {sentiment_report[:500]}...\n"
+        analysis_summary += f"News Analysis: {news_report[:500]}...\n"
+        analysis_summary += f"Fundamentals Analysis: {fundamentals_report[:500]}...\n"
+        
+        ticker = state.get("company_of_interest", "")
+        current_date = state.get("trade_date", "")
 
-Key points to focus on:
-- Growth Potential: Highlight the company's market opportunities, revenue projections, and scalability.
-- Competitive Advantages: Emphasize factors like unique products, strong branding, or dominant market positioning.
-- Positive Indicators: Use financial health, industry trends, and recent positive news as evidence.
-- Bear Counterpoints: Critically analyze the bear argument with specific data and sound reasoning, addressing concerns thoroughly and showing why the bull perspective holds stronger merit.
-- Engagement: Present your argument in a conversational style, engaging directly with the bear analyst's points and debating effectively rather than just listing data.
+        # 使用i18n模块获取提示
+        prompt = get_prompt("bull_researcher", 
+                           ticker=ticker, 
+                           current_date=current_date,
+                           analysis_summary=analysis_summary)
 
-Resources available:
-Market research report: {market_research_report}
-Social media sentiment report: {sentiment_report}
-Latest world affairs news: {news_report}
-Company fundamentals report: {fundamentals_report}
-Conversation history of the debate: {history}
-Last bear argument: {current_response}
-Reflections from similar situations and lessons learned: {past_memory_str}
-Use this information to deliver a compelling bull argument, refute the bear's concerns, and engage in a dynamic debate that demonstrates the strengths of the bull position. You must also address reflections and learn from lessons and mistakes you made in the past.
-"""
+        # 确保在中文环境下输出中文内容
+        if current_language == "zh":
+            # 强制设置提示为中文
+            chinese_prompt = f"请用中文回答以下问题。分析对象: {ticker}, 日期: {current_date}\n\n" + prompt
+            response = llm.invoke(chinese_prompt)
+        else:
+            # 英文环境下使用原始提示
+            response = llm.invoke(prompt)
 
-        response = llm.invoke(prompt)
-
-        argument = f"Bull Analyst: {response.content}"
+        # 根据当前语言设置前缀
+        prefix = "多头研究员: " if current_language == "zh" else "Bull Analyst: "
+        argument = f"{prefix}{response.content}"
 
         new_investment_debate_state = {
             "history": history + "\n" + argument,

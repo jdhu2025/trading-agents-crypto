@@ -268,6 +268,3 @@ This project is licensed under the Apache 2.0 License - see the original [Tauric
 - Original framework by [TauricResearch](https://github.com/TauricResearch)
 - Built with [LangGraph](https://langchain-ai.github.io/langgraph/) for agent orchestration
 - UI components from [Bootstrap](https://getbootstrap.com/) and [FontAwesome](https://fontawesome.com/)
-#   t r a d i n g - a g e n t s - c r y p t o  
- #   t r a d i n g - a g e n t s - c r y p t o  
- 

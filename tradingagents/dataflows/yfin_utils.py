@@ -115,3 +115,39 @@ class YFinanceUtils:
         majority_voting_result = row_0[row_0 == max_votes].index.tolist()
 
         return majority_voting_result[0], max_votes
+
+def get_market_data(symbol: str, date: str) -> str:
+    """
+    获取市场数据的函数，用于加密货币市场分析
+    
+    Args:
+        symbol: 股票或加密货币的代码
+        date: 分析日期
+        
+    Returns:
+        str: 市场数据的字符串表示
+    """
+    from .coingecko_utils import get_crypto_market_data
+    
+    try:
+        # 对于加密货币，使用CoinGecko API
+        if symbol in ['BTC', 'ETH', 'ADA', 'SOL', 'XRP', 'DOT', 'DOGE']:
+            return get_crypto_market_data(symbol)
+        
+        # 对于普通股票，使用YFinance
+        ticker = yf.Ticker(symbol)
+        info = ticker.info
+        
+        # 构建市场数据字符串
+        market_data = f"## {symbol} Market Data\n\n"
+        market_data += f"**Current Price**: ${info.get('currentPrice', 'N/A')}\n"
+        market_data += f"**Market Cap**: ${info.get('marketCap', 'N/A')}\n"
+        market_data += f"**52 Week High**: ${info.get('fiftyTwoWeekHigh', 'N/A')}\n"
+        market_data += f"**52 Week Low**: ${info.get('fiftyTwoWeekLow', 'N/A')}\n"
+        market_data += f"**Average Volume**: {info.get('averageVolume', 'N/A')}\n"
+        market_data += f"**P/E Ratio**: {info.get('trailingPE', 'N/A')}\n"
+        
+        return market_data
+    except Exception as e:
+        print(f"[ERROR] Failed to get market data: {str(e)}")
+        return f"Error retrieving market data for {symbol}: {str(e)}"
